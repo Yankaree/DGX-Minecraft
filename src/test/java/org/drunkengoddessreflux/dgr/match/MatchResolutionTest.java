@@ -152,11 +152,14 @@ class MatchResolutionTest {
         match.getPlayer(bob).setIntoxication(100);
         match.reserveCup(alice, match.getCup(0).getCupId());
         // Bob does not select.
+        // Capture cup 0's value BEFORE resolution: resolveRound() regenerates cups
+        // as part of starting the next round, so reading it afterward yields the
+        // new value, not the one used in this round's calculation.
+        int cup0Value = match.getCup(0).getValue();
 
         ResolutionResult res = match.resolveRound();
 
         // Alice's intoxication changed (drank), Bob's did not.
-        int cup0Value = match.getCup(0).getValue();
         assertEquals(100 + cup0Value, match.getPlayer(alice).getIntoxication());
         assertEquals(100, match.getPlayer(bob).getIntoxication());
         assertTrue(res.getAffectedPlayers().contains(alice));
