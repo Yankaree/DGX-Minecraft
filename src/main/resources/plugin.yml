@@ -16,3 +16,9 @@ permissions:
   dgr.leave:
     description: Leave a DGR match
     default: true
+
+commands:
+  dgr:
+    description: DGR match commands (join, leave, start, status, cup)
+    usage: /dgr <join|leave|start|status|cup <id>>
+    permission: dgr.join
