@@ -26,7 +26,7 @@ import org.drunkengoddessreflux.dgr.match.MatchState;
  *   <li>{@code /dgr leave} — leave the current match</li>
  *   <li>{@code /dgr start} — start the match (operators only)</li>
  *   <li>{@code /dgr status} — show match status</li>
- *   <li>{@code /dgr cup &lt;id&gt;} — reserve a cup (0–2)</li>
+ *   <li>{@code /dgr cup &lt;id&gt;} — select one of your own cups</li>
  * </ul>
  *
  * <p>All gameplay state is server-authoritative (Accepted Decision 4.2); the
@@ -127,7 +127,7 @@ public class DgrCommand implements CommandExecutor, TabCompleter, Listener {
             return true;
         }
         if (match.startMatch()) {
-            match.generateCups();
+            // startMatch() already generates cups for all players.
             player.sendMessage(ChatColor.GREEN + "Match started. Select a cup with /dgr cup <id>.");
             plugin.getScoreboardManager().refresh(match);
         } else {
@@ -160,21 +160,22 @@ public class DgrCommand implements CommandExecutor, TabCompleter, Listener {
             return true;
         }
         if (args.length < 2) {
-            player.sendMessage(ChatColor.YELLOW + "Usage: /dgr cup <id> (0–2)");
+            player.sendMessage(ChatColor.YELLOW + "Usage: /dgr cup <id> (select one of your own cups)");
             return true;
         }
         int cupId;
         try {
             cupId = Integer.parseInt(args[1]);
         } catch (NumberFormatException e) {
-            player.sendMessage(ChatColor.RED + "Invalid cup id. Use 0, 1, or 2.");
+            player.sendMessage(ChatColor.RED + "Invalid cup id.");
             return true;
         }
-        if (match.reserveCup(player.getUniqueId(), cupId)) {
-            player.sendMessage(ChatColor.GREEN + "Reserved cup " + cupId + ".");
+        if (match.selectCup(player.getUniqueId(), cupId)) {
+            player.sendMessage(ChatColor.GREEN + "Selected cup " + cupId + ".");
             plugin.getScoreboardManager().refresh(match);
         } else {
-            player.sendMessage(ChatColor.RED + "Could not reserve cup " + cupId + " (taken or invalid).");
+            player.sendMessage(ChatColor.RED + "Could not select cup " + cupId
+                    + " (not your cup, already selected, or invalid).");
         }
         return true;
     }
@@ -188,10 +189,15 @@ public class DgrCommand implements CommandExecutor, TabCompleter, Listener {
             completions.add("start");
             completions.add("status");
             completions.add("cup");
-        } else if (args.length == 2 && "cup".equalsIgnoreCase(args[0])) {
-            completions.add("0");
-            completions.add("1");
-            completions.add("2");
+        } else if (args.length == 2 && "cup".equalsIgnoreCase(args[0]) && sender instanceof Player) {
+            MatchManager manager = plugin.getMatchManager();
+            String matchId = plugin.getCurrentMatchId();
+            Match match = manager.getMatch(matchId);
+            if (match != null) {
+                for (Integer cupId : match.getCupsForPlayer(((Player) sender).getUniqueId()).keySet()) {
+                    completions.add(String.valueOf(cupId));
+                }
+            }
         }
         return completions;
     }

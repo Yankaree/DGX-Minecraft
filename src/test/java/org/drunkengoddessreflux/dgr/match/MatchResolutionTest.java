@@ -1,12 +1,14 @@
 package org.drunkengoddessreflux.dgr.match;
 
 import java.util.Random;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Unit tests for simultaneous round resolution (Milestone 4).
+ * Unit tests for simultaneous round resolution (Milestone 4, revised per AD-4.5 Option C).
  * Pure Java — no Bukkit server required.
  *
  * <p>Covers AD-4.4 snapshot-based simultaneous resolution and AD-4.3
@@ -29,17 +31,19 @@ class MatchResolutionTest {
         Match match = newMatch();
         UUID alice = UUID.randomUUID();
         match.joinPlayer(alice, "Alice");
-        match.startMatch();
-        match.generateCups();
+        match.startMatch(); // generates 3 cups for alice
 
-        Cup cup0 = match.getCup(0);
-        assertTrue(match.reserveCup(alice, cup0.getCupId()));
+        Set<Integer> aliceCupIds = match.getCupsForPlayer(alice).keySet();
+        Integer cupId = aliceCupIds.iterator().next();
+        int cupValue = match.getCup(cupId).getValue();
+
+        assertTrue(match.selectCup(alice, cupId));
 
         ResolutionResult res = match.resolveRound();
         assertNotNull(res);
         assertTrue(res.isMatchContinues());
-        assertEquals(cup0.getValue(), match.getPlayer(alice).getIntoxication());
-        assertEquals(1, res.getAffectedPlayers().size());
+        assertEquals(cupValue, match.getPlayer(alice).getIntoxication());
+        assertTrue(res.getAffectedPlayers().contains(alice));
     }
 
     @Test
@@ -50,22 +54,19 @@ class MatchResolutionTest {
         match.joinPlayer(a, "A");
         match.joinPlayer(b, "B");
         match.startMatch();
-        match.generateCups();
 
-        Cup cup0 = match.getCup(0);
-        Cup cup1 = match.getCup(1);
-        match.reserveCup(a, cup0.getCupId());
-        match.reserveCup(b, cup1.getCupId());
+        Integer cupA = match.getCupsForPlayer(a).keySet().iterator().next();
+        Integer cupB = match.getCupsForPlayer(b).keySet().iterator().next();
+        int va = match.getCup(cupA).getValue();
+        int vb = match.getCup(cupB).getValue();
 
-        int va = cup0.getValue();
-        int vb = cup1.getValue();
+        match.selectCup(a, cupA);
+        match.selectCup(b, cupB);
 
         ResolutionResult res = match.resolveRound();
 
-        // Both players' new intoxication equals cup value (started at 0).
         assertEquals(va, match.getPlayer(a).getIntoxication());
         assertEquals(vb, match.getPlayer(b).getIntoxication());
-        // Affected set contains both, regardless of iteration order.
         assertTrue(res.getAffectedPlayers().contains(a));
         assertTrue(res.getAffectedPlayers().contains(b));
     }
@@ -76,17 +77,17 @@ class MatchResolutionTest {
         UUID alice = UUID.randomUUID();
         match.joinPlayer(alice, "Alice");
         match.startMatch();
-        match.generateCups();
 
-        // Pre-load to (200 - max cup value) so drinking the strongest cup reaches exactly 200.
-        int maxValue = match.getCups().values().stream()
+        int maxValue = match.getCupsForPlayer(alice).values().stream()
             .mapToInt(Cup::getValue).max().orElse(0);
         match.getPlayer(alice).setIntoxication(200 - maxValue);
 
-        Cup strongest = match.getCups().values().stream()
-            .filter(c -> c.getValue() == maxValue).findFirst().orElse(null);
-        assertNotNull(strongest);
-        match.reserveCup(alice, strongest.getCupId());
+        Integer strongestCup = match.getCupsForPlayer(alice).entrySet().stream()
+            .filter(e -> e.getValue().getValue() == maxValue)
+            .map(Map.Entry::getKey)
+            .findFirst().orElse(null);
+        assertNotNull(strongestCup);
+        match.selectCup(alice, strongestCup);
 
         ResolutionResult res = match.resolveRound();
         assertTrue(res.getEliminatedPlayers().contains(alice));
@@ -102,32 +103,16 @@ class MatchResolutionTest {
         match.joinPlayer(a, "A");
         match.joinPlayer(b, "B");
         match.startMatch();
-        match.generateCups();
 
-        // Pre-load both to 194, give both cup value 6.
         match.getPlayer(a).setIntoxication(194);
         match.getPlayer(b).setIntoxication(194);
 
-        Cup cup6a = null, cup6b = null;
-        for (Cup c : match.getCups().values()) {
-            if (c.getValue() == 6) {
-                if (cup6a == null) cup6a = c;
-                else if (cup6b == null) cup6b = c;
-            }
-        }
-        if (cup6a == null || cup6b == null) {
-            // Not two cups of value 6; use whatever cups are reserved and verify
-            // order-independence of eliminations generically below.
-            match.reserveCup(a, match.getCup(0).getCupId());
-            match.reserveCup(b, match.getCup(1).getCupId());
-        } else {
-            match.reserveCup(a, cup6a.getCupId());
-            match.reserveCup(b, cup6b.getCupId());
-        }
+        // Select strongest cup for each
+        selectStrongest(match, a);
+        selectStrongest(match, b);
 
         ResolutionResult res = match.resolveRound();
 
-        // Check each player: if final intoxication >= 200 they must be eliminated.
         for (UUID pid : new UUID[]{a, b}) {
             Player p = match.getPlayer(pid);
             if (p.getIntoxication() >= 200) {
@@ -146,21 +131,18 @@ class MatchResolutionTest {
         match.joinPlayer(alice, "Alice");
         match.joinPlayer(bob, "Bob");
         match.startMatch();
-        match.generateCups();
 
         match.getPlayer(alice).setIntoxication(100);
         match.getPlayer(bob).setIntoxication(100);
-        match.reserveCup(alice, match.getCup(0).getCupId());
+
+        Integer aliceCup = match.getCupsForPlayer(alice).keySet().iterator().next();
+        int cupValue = match.getCup(aliceCup).getValue();
+        match.selectCup(alice, aliceCup);
         // Bob does not select.
-        // Capture cup 0's value BEFORE resolution: resolveRound() regenerates cups
-        // as part of starting the next round, so reading it afterward yields the
-        // new value, not the one used in this round's calculation.
-        int cup0Value = match.getCup(0).getValue();
 
         ResolutionResult res = match.resolveRound();
 
-        // Alice's intoxication changed (drank), Bob's did not.
-        assertEquals(100 + cup0Value, match.getPlayer(alice).getIntoxication());
+        assertEquals(100 + cupValue, match.getPlayer(alice).getIntoxication());
         assertEquals(100, match.getPlayer(bob).getIntoxication());
         assertTrue(res.getAffectedPlayers().contains(alice));
         assertFalse(res.getAffectedPlayers().contains(bob));
@@ -172,14 +154,10 @@ class MatchResolutionTest {
         UUID alice = UUID.randomUUID();
         match.joinPlayer(alice, "Alice");
         match.startMatch();
-        match.generateCups();
 
-        // Alice is properly eliminated via addIntoxication (state = ELIMINATED).
-        match.addIntoxication(alice, 200);
-        // Eliminated players cannot reserve a cup, so she has no selection.
+        match.addIntoxication(alice, 200); // properly eliminated, no cups generated
 
         ResolutionResult res = match.resolveRound();
-        // Eliminated players are excluded from the snapshot, so they don't drink.
         assertFalse(res.getAffectedPlayers().contains(alice));
         assertEquals(200, match.getPlayer(alice).getIntoxication());
     }
@@ -190,17 +168,17 @@ class MatchResolutionTest {
         UUID alice = UUID.randomUUID();
         match.joinPlayer(alice, "Alice");
         match.startMatch();
-        match.generateCups();
 
-        match.reserveCup(alice, match.getCup(0).getCupId());
-        assertEquals(1, match.countReservedCups());
+        Integer cupId = match.getCupsForPlayer(alice).keySet().iterator().next();
+        match.selectCup(alice, cupId);
+        assertEquals(1, match.countSelectedCups());
 
         ResolutionResult res = match.resolveRound();
         assertTrue(res.isMatchContinues());
         assertEquals(MatchState.SELECTING, match.getState());
-        assertEquals(0, match.countReservedCups());
+        assertEquals(0, match.countSelectedCups());
         assertNull(match.getPlayer(alice).getSelectedCupId());
-        assertEquals(3, match.cupCount());
+        assertEquals(3, match.cupCountForPlayer(alice));
     }
 
     @Test
@@ -209,13 +187,23 @@ class MatchResolutionTest {
         UUID alice = UUID.randomUUID();
         match.joinPlayer(alice, "Alice");
         match.startMatch();
-        match.generateCups();
 
-        match.addIntoxication(alice, 200); // eliminated, state = ELIMINATED
+        match.addIntoxication(alice, 200);
         assertEquals(0, match.countActivePlayers());
 
         ResolutionResult res = match.resolveRound();
         assertFalse(res.isMatchContinues());
         assertEquals(MatchState.ENDED, match.getState());
+    }
+
+    // Helper to select the strongest cup for a player
+    private void selectStrongest(Match match, UUID playerId) {
+        Integer strongest = match.getCupsForPlayer(playerId).entrySet().stream()
+            .max(java.util.Comparator.comparingInt(e -> e.getValue().getValue()))
+            .map(Map.Entry::getKey)
+            .orElse(null);
+        if (strongest != null) {
+            match.selectCup(playerId, strongest);
+        }
     }
 }
