@@ -124,12 +124,30 @@ class MatchCupTest {
         UUID alice = UUID.randomUUID();
         match.joinPlayer(alice, "Alice");
         match.startMatch();
-        match.addIntoxication(alice, 200); // eliminated
 
+        // Select a cup first (while active)
         Set<Integer> aliceCups = match.getCupsForPlayer(alice).keySet();
-        // Eliminated player shouldn't even have cups (generateCups skips them)
-        assertTrue(aliceCups.isEmpty());
-        assertFalse(match.selectCup(alice, aliceCups.iterator().next()));
+        assertFalse(aliceCups.isEmpty());
+        Integer firstCup = aliceCups.iterator().next();
+        assertTrue(match.selectCup(alice, firstCup));
+
+        // Now eliminate
+        match.addIntoxication(alice, 200);
+        assertTrue(match.getPlayer(alice).isEliminated());
+
+        // Eliminated player cannot select another cup
+        Integer anotherCup = null;
+        for (Integer id : aliceCups) {
+            if (!id.equals(firstCup)) {
+                anotherCup = id;
+                break;
+            }
+        }
+        if (anotherCup != null) {
+            assertFalse(match.selectCup(alice, anotherCup));
+        }
+        // Cannot re-select same cup
+        assertFalse(match.selectCup(alice, firstCup));
     }
 
     @Test
