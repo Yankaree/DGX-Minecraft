@@ -17,15 +17,19 @@ public class ResolutionResult {
 
     private final Map<UUID, Integer> finalIntoxication; // player -> new intoxication
     private final Set<UUID> eliminatedPlayers;
+    private final Set<UUID> drinkingPlayers; // players who selected a cup this round
     private final boolean matchContinues;
 
     public ResolutionResult(Map<UUID, Integer> finalIntoxication,
                             Set<UUID> eliminatedPlayers,
+                            Set<UUID> drinkingPlayers,
                             boolean matchContinues) {
         this.finalIntoxication = Collections.unmodifiableMap(
             new HashMap<>(finalIntoxication));
         this.eliminatedPlayers = Collections.unmodifiableSet(
             new HashSet<>(eliminatedPlayers));
+        this.drinkingPlayers = Collections.unmodifiableSet(
+            new HashSet<>(drinkingPlayers));
         this.matchContinues = matchContinues;
     }
 
@@ -51,11 +55,11 @@ public class ResolutionResult {
     }
 
     /**
-     * @return set of players whose intoxication changed this round (i.e., who
-     *         selected a cup and drank).
+     * @return unmodifiable set of players who selected a cup and drank this round
+     *         (i.e., whose intoxication was based on a cup value).
      */
     public Set<UUID> getAffectedPlayers() {
-        return finalIntoxication.keySet();
+        return drinkingPlayers;
     }
 
     @Override

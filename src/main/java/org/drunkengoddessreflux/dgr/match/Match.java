@@ -380,6 +380,7 @@ public class Match {
         // 2. Calculate all outcomes without mutating live state.
         Map<UUID, Integer> newIntoxication = new HashMap<>();
         Set<UUID> toEliminate = new HashSet<>();
+        Set<UUID> drinkingPlayers = new HashSet<>();
         for (Map.Entry<UUID, Integer> entry : snapshotIntoxication.entrySet()) {
             UUID pid = entry.getKey();
             int current = entry.getValue();
@@ -387,6 +388,7 @@ public class Match {
             Integer cupId = snapshotCupId.get(pid);
             if (cupId != null) {
                 Cup cup = cups.get(cupId);
+                drinkingPlayers.add(pid);
                 if (cup != null) {
                     newVal = current + cup.getValue();
                 }
@@ -418,7 +420,7 @@ public class Match {
             state = MatchState.ENDED;
         }
 
-        return new ResolutionResult(newIntoxication, toEliminate, continues);
+        return new ResolutionResult(newIntoxication, toEliminate, drinkingPlayers, continues);
     }
 
     /**
