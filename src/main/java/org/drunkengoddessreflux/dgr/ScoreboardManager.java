@@ -6,6 +6,8 @@ import org.bukkit.scoreboard.Scoreboard;
 import org.bukkit.scoreboard.Objective;
 import org.bukkit.scoreboard.DisplaySlot;
 
+import org.drunkengoddessreflux.dgr.match.Match;
+
 /**
  * Manages the in-game scoreboard that displays DGR match status and each
  * active player's intoxication (Accepted Decision 4.3).

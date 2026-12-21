@@ -14,6 +14,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import org.drunkengoddessreflux.dgr.match.Match;
+import org.drunkengoddessreflux.dgr.match.MatchManager;
+
 /**
  * Command entry point for DGR matches.
  *

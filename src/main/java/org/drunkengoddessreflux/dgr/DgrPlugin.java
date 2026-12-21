@@ -10,6 +10,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import org.drunkengoddessreflux.dgr.match.Match;
+import org.drunkengoddessreflux.dgr.match.MatchManager;
 
 /**
  * Main entry point for the Drunken Goddess Reflux PaperMC plugin.
