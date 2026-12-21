@@ -2,8 +2,10 @@ package org.drunkengoddessreflux.dgr.match;
 
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -91,9 +93,13 @@ public class Match {
             int value = CUP_VALUE_MIN + random.nextInt(CUP_VALUE_MAX - CUP_VALUE_MIN + 1);
             cups.put(i, new Cup(i, value));
         }
-        // Release all player reservations when cups are regenerated
+        // Release all player reservations when cups are regenerated.
+        // Only non-eliminated players continue; eliminated players stay in their
+        // terminal state so they are not accidentally revived to ACTIVE.
         for (Player p : players.values()) {
-            p.clearSelection();
+            if (!p.isEliminated()) {
+                p.clearSelection();
+            }
         }
     }
 
@@ -332,6 +338,104 @@ public class Match {
             }
         }
         return count;
+    }
+
+    /**
+     * Simultaneous snapshot-based round resolution (AD-4.4).
+     *
+     * <ol>
+     *   <li>Snapshot relevant match and player state.</li>
+     *   <li>Calculate all outcomes without mutating live state.</li>
+     *   <li>Commit calculated results (intoxication + eliminations).</li>
+     *   <li>Process eliminations.</li>
+     *   <li>Evaluate victory conditions.</li>
+     *   <li>Begin the next round if appropriate.</li>
+     * </ol>
+     *
+     * <p>Player processing order never affects gameplay outcomes: every outcome is
+     * derived from the snapshot before any live state is committed.</p>
+     *
+     * <p><b>Victory condition is unresolved</b> (see AD-4.5 and the multiplayer
+     * adaptation doc). {@link #evaluateVictory()} is a placeholder that returns
+     * {@code true} (continue) whenever at least one active player remains; it is
+     * intentionally not a final victory rule.</p>
+     *
+     * @return the resolution result, or {@code null} if not in SELECTING state.
+     */
+    public synchronized ResolutionResult resolveRound() {
+        if (state != MatchState.SELECTING) {
+            return null;
+        }
+
+        // 1. Snapshot relevant match and player state.
+        Map<UUID, Integer> snapshotIntoxication = new HashMap<>();
+        Map<UUID, Integer> snapshotCupId = new HashMap<>();
+        for (Player p : players.values()) {
+            if (p.getState() == PlayerState.ACTIVE || p.getState() == PlayerState.SELECTED) {
+                snapshotIntoxication.put(p.getUuid(), p.getIntoxication());
+                snapshotCupId.put(p.getUuid(), p.getSelectedCupId());
+            }
+        }
+
+        // 2. Calculate all outcomes without mutating live state.
+        Map<UUID, Integer> newIntoxication = new HashMap<>();
+        Set<UUID> toEliminate = new HashSet<>();
+        Set<UUID> drinkingPlayers = new HashSet<>();
+        for (Map.Entry<UUID, Integer> entry : snapshotIntoxication.entrySet()) {
+            UUID pid = entry.getKey();
+            int current = entry.getValue();
+            int newVal = current;
+            Integer cupId = snapshotCupId.get(pid);
+            if (cupId != null) {
+                Cup cup = cups.get(cupId);
+                drinkingPlayers.add(pid);
+                if (cup != null) {
+                    newVal = current + cup.getValue();
+                }
+            }
+            newIntoxication.put(pid, newVal);
+            if (newVal >= INTOXICATION_ELIMINATION_THRESHOLD) {
+                toEliminate.add(pid);
+            }
+        }
+
+        // 3. Commit calculated results (intoxication).
+        for (Map.Entry<UUID, Integer> entry : newIntoxication.entrySet()) {
+            players.get(entry.getKey()).setIntoxication(entry.getValue());
+        }
+
+        // 4. Process eliminations.
+        for (UUID pid : toEliminate) {
+            eliminatePlayer(pid);
+        }
+
+        // 5. Evaluate victory conditions (placeholder — unresolved).
+        boolean continues = evaluateVictory();
+
+        // 6. Begin the next round if appropriate.
+        if (continues) {
+            state = MatchState.SELECTING;
+            generateCups();
+        } else {
+            state = MatchState.ENDED;
+        }
+
+        return new ResolutionResult(newIntoxication, toEliminate, drinkingPlayers, continues);
+    }
+
+    /**
+     * Victory-condition evaluation.
+     *
+     * <p><b>Unresolved:</b> the victory condition for N-player multiplayer is not
+     * yet specified (see MULTIPLAYER_ADAPTATION.md open question #1). This
+     * placeholder returns {@code true} (match continues) whenever at least one
+     * active player remains. It is deliberately not a final victory rule and must
+     * be replaced once the victory condition is decided.</p>
+     *
+     * @return {@code true} if the match should continue to the next round.
+     */
+    protected boolean evaluateVictory() {
+        return countActivePlayers() > 0;
     }
 
     public void setState(MatchState state) {
