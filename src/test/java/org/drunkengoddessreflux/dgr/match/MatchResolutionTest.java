@@ -156,7 +156,8 @@ class MatchResolutionTest {
         ResolutionResult res = match.resolveRound();
 
         // Alice's intoxication changed (drank), Bob's did not.
-        assertEquals(100 + match.getCup(0).getValue(), match.getPlayer(alice).getIntoxication());
+        int cup0Value = match.getCup(0).getValue();
+        assertEquals(100 + cup0Value, match.getPlayer(alice).getIntoxication());
         assertEquals(100, match.getPlayer(bob).getIntoxication());
         assertTrue(res.getAffectedPlayers().contains(alice));
         assertFalse(res.getAffectedPlayers().contains(bob));
@@ -170,8 +171,9 @@ class MatchResolutionTest {
         match.startMatch();
         match.generateCups();
 
-        match.getPlayer(alice).setIntoxication(200); // already eliminated before round
-        match.reserveCup(alice, match.getCup(0).getCupId());
+        // Alice is properly eliminated via addIntoxication (state = ELIMINATED).
+        match.addIntoxication(alice, 200);
+        // Eliminated players cannot reserve a cup, so she has no selection.
 
         ResolutionResult res = match.resolveRound();
         // Eliminated players are excluded from the snapshot, so they don't drink.
@@ -206,7 +208,7 @@ class MatchResolutionTest {
         match.startMatch();
         match.generateCups();
 
-        match.getPlayer(alice).setIntoxication(200); // eliminated
+        match.addIntoxication(alice, 200); // eliminated, state = ELIMINATED
         assertEquals(0, match.countActivePlayers());
 
         ResolutionResult res = match.resolveRound();
