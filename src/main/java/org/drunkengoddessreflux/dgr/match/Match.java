@@ -3,6 +3,7 @@ package org.drunkengoddessreflux.dgr.match;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Random;
 import java.util.UUID;
 
 /**
@@ -11,8 +12,11 @@ import java.util.UUID;
  * <p>Pure Java (no Bukkit dependency) for testability.</p>
  *
  * <p>Milestone 2 covers player registration, states, lifecycle, join/leave.
- * Cup selection/resolution (Milestone 3) is intentionally not implemented here
- * while AD-4.5 (three-cup vs player-count) remains unresolved.</p>
+ * Milestone 3 adds cup generation/reservation (AD-4.4). The three-cup vs.
+ * player-count conflict (AD-4.5) remains unresolved; this implementation
+ * enforces exactly three cups with exclusive reservation, and behaves
+ * correctly when the number of eligible players is &lt;= 3. The &gt; 3 player
+ * case is intentionally not worked around without explicit approval.</p>
  */
 public class Match {
 
@@ -22,13 +26,30 @@ public class Match {
      */
     public static final int INTOXICATION_ELIMINATION_THRESHOLD = 200;
 
+    /** AD-4.4: exactly three shared cups per round. */
+    public static final int CUP_COUNT = 3;
+    public static final int CUP_VALUE_MIN = 0;
+    public static final int CUP_VALUE_MAX = 6;
+
     private final String matchId;
     private final Map<UUID, Player> players;
+    private final Map<Integer, Cup> cups;
     private MatchState state;
+    private final Random random;
 
     public Match(String matchId) {
+        this(matchId, new Random());
+    }
+
+    /**
+     * Package-private constructor allowing deterministic {@link Random}
+     * injection for tests.
+     */
+    Match(String matchId, Random random) {
         this.matchId = matchId;
+        this.random = random;
         this.players = new HashMap<>();
+        this.cups = new HashMap<>();
         this.state = MatchState.WAITING;
     }
 
@@ -57,6 +78,42 @@ public class Match {
     }
 
     /**
+     * Generate three cups with random integer values 0-6 inclusive.
+     * Only allowed while WAITING or SELECTING (before resolution).
+     * Clears any existing cups and reservations.
+     */
+    public synchronized void generateCups() {
+        if (state == MatchState.RESOLVING || state == MatchState.ENDED) {
+            return;
+        }
+        cups.clear();
+        for (int i = 0; i < CUP_COUNT; i++) {
+            int value = CUP_VALUE_MIN + random.nextInt(CUP_VALUE_MAX - CUP_VALUE_MIN + 1);
+            cups.put(i, new Cup(i, value));
+        }
+        // Release all player reservations when cups are regenerated
+        for (Player p : players.values()) {
+            p.clearSelection();
+        }
+    }
+
+    public Map<Integer, Cup> getCups() {
+        return Collections.unmodifiableMap(cups);
+    }
+
+    public Cup getCup(int cupId) {
+        return cups.get(cupId);
+    }
+
+    public boolean hasCup(int cupId) {
+        return cups.containsKey(cupId);
+    }
+
+    public int cupCount() {
+        return cups.size();
+    }
+
+    /**
      * Add a player to the match. Only allowed while {@link MatchState#WAITING}.
      *
      * @return true if the player was added, false if the match is not WAITING
@@ -78,7 +135,8 @@ public class Match {
      *
      * <p>During WAITING or SELECTING the player is removed from the record.
      * During RESOLVING or ENDED the player is transitioned to spectator instead
-     * of being removed, to preserve round history.</p>
+     * of being removed, to preserve round history. Any cup reserved by the
+     * player is released.</p>
      *
      * @return true if the player was present and handled, false otherwise.
      */
@@ -86,6 +144,14 @@ public class Match {
         Player player = players.get(uuid);
         if (player == null) {
             return false;
+        }
+        // Release any cup this player reserved
+        Integer cupId = player.getSelectedCupId();
+        if (cupId != null) {
+            Cup cup = cups.get(cupId);
+            if (cup != null && cup.getReservedBy() != null && cup.getReservedBy().equals(uuid)) {
+                cup.release();
+            }
         }
         if (state == MatchState.RESOLVING || state == MatchState.ENDED) {
             player.setState(PlayerState.SPECTATOR);
@@ -109,6 +175,57 @@ public class Match {
             return false;
         }
         state = MatchState.SELECTING;
+        return true;
+    }
+
+    /**
+     * Reserve a cup for a player.
+     *
+     * <p>Rules: the player must exist, not be eliminated, and not already have
+     * reserved a cup (one cup per player per round, AD-4.4). The cup must
+     * exist and be available (exclusive reservation, AD-4.4).</p>
+     *
+     * @return true if reserved successfully, false otherwise.
+     */
+    public synchronized boolean reserveCup(UUID playerId, int cupId) {
+        Player player = players.get(playerId);
+        if (player == null) {
+            return false;
+        }
+        if (player.isEliminated()) {
+            return false;
+        }
+        if (player.getSelectedCupId() != null) {
+            return false; // already reserved a cup
+        }
+        Cup cup = cups.get(cupId);
+        if (cup == null || !cup.isAvailable()) {
+            return false;
+        }
+        if (!cup.reserve(playerId)) {
+            return false;
+        }
+        player.selectCup(cupId);
+        return true;
+    }
+
+    /**
+     * Release a player's cup reservation, returning them to ACTIVE.
+     */
+    public synchronized boolean releaseCup(UUID playerId) {
+        Player player = players.get(playerId);
+        if (player == null) {
+            return false;
+        }
+        Integer cupId = player.getSelectedCupId();
+        if (cupId == null) {
+            return false;
+        }
+        Cup cup = cups.get(cupId);
+        if (cup != null && cup.getReservedBy() != null && cup.getReservedBy().equals(playerId)) {
+            cup.release();
+        }
+        player.clearSelection();
         return true;
     }
 
@@ -191,12 +308,39 @@ public class Match {
         return count;
     }
 
+    /**
+     * Count cups that are currently reserved.
+     */
+    public int countReservedCups() {
+        int count = 0;
+        for (Cup c : cups.values()) {
+            if (c.isReserved()) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /**
+     * Count cups that are still available.
+     */
+    public int countAvailableCups() {
+        int count = 0;
+        for (Cup c : cups.values()) {
+            if (c.isAvailable()) {
+                count++;
+            }
+        }
+        return count;
+    }
+
     public void setState(MatchState state) {
         this.state = state;
     }
 
     @Override
     public String toString() {
-        return "Match{id='" + matchId + "', state=" + state + ", players=" + players.size() + "}";
+        return "Match{id='" + matchId + "', state=" + state
+                + ", players=" + players.size() + ", cups=" + cups.size() + "}";
     }
 }
