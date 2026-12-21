@@ -16,6 +16,7 @@ import java.util.UUID;
 
 import org.drunkengoddessreflux.dgr.match.Match;
 import org.drunkengoddessreflux.dgr.match.MatchManager;
+import org.drunkengoddessreflux.dgr.match.MatchState;
 
 /**
  * Command entry point for DGR matches.
@@ -117,7 +118,7 @@ public class DgrCommand implements CommandExecutor, TabCompleter, Listener {
             match = manager.createMatch(matchId);
             plugin.setCurrentMatch(match);
         }
-        if (match.getState() != Match.MatchState.WAITING) {
+        if (match.getState() != MatchState.WAITING) {
             player.sendMessage(ChatColor.RED + "The match is not in the waiting state.");
             return true;
         }
@@ -154,7 +155,7 @@ public class DgrCommand implements CommandExecutor, TabCompleter, Listener {
             player.sendMessage(ChatColor.YELLOW + "No active DGR match.");
             return true;
         }
-        if (match.getState() != Match.MatchState.SELECTING) {
+        if (match.getState() != MatchState.SELECTING) {
             player.sendMessage(ChatColor.RED + "Cup selection is not open.");
             return true;
         }
